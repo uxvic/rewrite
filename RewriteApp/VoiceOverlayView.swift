@@ -6,6 +6,7 @@ import SwiftUI
 /// just the card, like the reference.
 struct VoiceOverlayView: View {
     @ObservedObject var speech: SpeechManager
+    @ObservedObject private var layout = SurfaceLayout.shared
     var onDone: () -> Void
     var onCancel: () -> Void
 
@@ -18,8 +19,10 @@ struct VoiceOverlayView: View {
             recordingCard
         }
         .padding(.horizontal, 22)
-        .padding(.top, 22)   // matches the side gutters so the bloom + shadow never clip at the top edge
-        .frame(width: 424, height: 700, alignment: .top)
+        // Matches the side gutters so the bloom + shadow never clip; follows the
+        // pinned-to-bottom anchoring like the main surface.
+        .padding(layout.bottomAnchored ? .bottom : .top, 22)
+        .frame(width: 424, height: 700, alignment: layout.bottomAnchored ? .bottom : .top)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { breathe = true }

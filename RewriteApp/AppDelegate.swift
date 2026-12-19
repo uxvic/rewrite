@@ -1,8 +1,14 @@
 import AppKit
 import SwiftUI
+import Combine
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
+    /// Pinned-mode plumbing: reacts to the composer's pin button, and settles the
+    /// panel (snap to an edge, or spring back under the icon) after a drag.
+    private var pinCancellable: AnyCancellable?
+    private var settleTimer: Timer?
+    private var isProgrammaticMove = false
     private var welcomeWindow: NSWindow?
     /// The standalone ChatGPT-style window (opened on demand). Kept alive across
     /// close so its conversation state persists; only nilled on quit.
@@ -23,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var voiceActive = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        pinCancellable = SurfaceLayout.shared.$isPinned
+            .dropFirst().removeDuplicates()
+            .sink { [weak self] pinned in DispatchQueue.main.async { self?.pinChanged(pinned) } }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: "Rewrite")
@@ -242,11 +251,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // never washed out light-on-light.
             panel.appearance = NSAppearance(named: .darkAqua)
             panel.contentViewController = contentVC
+            panel.delegate = self   // windowDidMove → snap / spring back after a drag
             glassPanel = panel
         }
 
-        // Re-anchor under the icon only when (re)opening, not when it's already up.
-        if !panel.isVisible { panel.setFrame(anchoredPanelFrame(), display: true) }
+        // Position only when (re)opening, not when it's already up: under the icon
+        // normally, or back where it was left when pinned.
+        if !panel.isVisible {
+            let frame = SurfaceLayout.shared.isPinned ? (restoredPinnedFrame() ?? anchoredPanelFrame())
+                                                      : anchoredPanelFrame()
+            if !SurfaceLayout.shared.isPinned { SurfaceLayout.shared.bottomAnchored = false }
+            moveProgrammatically(panel, to: frame, animate: false)
+        }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         // Re-run clipboard auto-fill + What's New on every show (orderOut doesn't
@@ -258,7 +274,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // while dictation is live, which must survive clicking around.
         if clickMonitor == nil {
             clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                guard let self, !self.voiceActive else { return }
+                // Pinned (or dictating): it stays up while you work in another app.
+                guard let self, !self.voiceActive, !SurfaceLayout.shared.isPinned else { return }
                 self.hideGlassPanel()
             }
         }
@@ -293,7 +310,110 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Closes the quick surface on app deactivation — except while dictation is
     /// live, which is exactly when the user is off in another app talking.
     @objc private func appResignedActive() {
-        if !voiceActive { hideGlassPanel() }
+        if !voiceActive && !SurfaceLayout.shared.isPinned { hideGlassPanel() }
+    }
+
+    // MARK: - Pinned mode: snap to any screen edge
+
+    /// Gutters between the invisible panel's edge and its visible content
+    /// (PopoverView pads 22pt horizontally and 14pt at the anchored end), and
+    /// the gap kept between the content and the screen edge.
+    private static let gutterX: CGFloat = 22
+    private static let gutterY: CGFloat = 14
+    private static let edgeMargin: CGFloat = 10
+
+    private func moveProgrammatically(_ panel: NSWindow, to frame: NSRect, animate: Bool) {
+        isProgrammaticMove = true
+        panel.setFrame(frame, display: true, animate: animate)
+        isProgrammaticMove = false
+    }
+
+    /// Fires while the user drags the panel (it's movable by any visible piece).
+    /// Wait for the mouse to come up, then settle.
+    func windowDidMove(_ notification: Notification) {
+        guard let panel = notification.object as? NSWindow, panel === glassPanel, !isProgrammaticMove else { return }
+        settleTimer?.invalidate()
+        settleTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] t in
+            guard NSEvent.pressedMouseButtons & 0x1 == 0 else { return }
+            t.invalidate()
+            self?.settleAfterDrag()
+        }
+    }
+
+    /// Pinned: snap to the edge nearest where you let go. Not pinned: spring back
+    /// under the menu-bar icon (the pop-out always lives there).
+    private func settleAfterDrag() {
+        guard let panel = glassPanel, panel.isVisible else { return }
+        if SurfaceLayout.shared.isPinned {
+            snapToNearestEdge(releasePoint: NSEvent.mouseLocation)
+        } else {
+            moveProgrammatically(panel, to: anchoredPanelFrame(), animate: true)
+        }
+    }
+
+    private func snapToNearestEdge(releasePoint p: NSPoint) {
+        guard let panel = glassPanel else { return }
+        let screen = NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } ?? panel.screen ?? NSScreen.main
+        guard let vis = screen?.visibleFrame else { return }
+        let layout = SurfaceLayout.shared
+        let m = Self.edgeMargin, gx = Self.gutterX, gy = Self.gutterY
+        var f = panel.frame
+        let size = f.size
+
+        let distances: [(SurfaceLayout.Edge, CGFloat)] = [
+            (.left, p.x - vis.minX), (.right, vis.maxX - p.x),
+            (.top, vis.maxY - p.y), (.bottom, p.y - vis.minY),
+        ]
+        let edge = distances.min { $0.1 < $1.1 }?.0 ?? .top
+
+        // Keep the visible content inside the screen horizontally.
+        let minX = vis.minX + m - gx, maxX = vis.maxX - m - size.width + gx
+        f.origin.x = min(max(f.origin.x, minX), maxX)
+
+        // Where the content's top sits now (when bottom-anchored we only know the
+        // release point, which is on the content).
+        var contentTop = layout.bottomAnchored ? p.y + 40 : f.maxY - gy
+        contentTop = min(max(contentTop, vis.minY + 260), vis.maxY - m)
+
+        switch edge {
+        case .left:   f.origin.x = minX
+        case .right:  f.origin.x = maxX
+        case .top:    contentTop = vis.maxY - m
+        case .bottom: break
+        }
+        if edge == .bottom {
+            layout.bottomAnchored = true            // stack hugs the bottom; grows upward
+            f.origin.y = vis.minY + m - gy
+        } else {
+            layout.bottomAnchored = false
+            f.origin.y = contentTop + gy - size.height
+        }
+        moveProgrammatically(panel, to: f, animate: true)
+        UserDefaults.standard.set(NSStringFromPoint(f.origin), forKey: "surfacePinnedOrigin")
+        UserDefaults.standard.set(edge.rawValue, forKey: "surfacePinnedEdge")
+    }
+
+    /// The last pinned spot, if it's still on a connected screen.
+    private func restoredPinnedFrame() -> NSRect? {
+        guard let s = UserDefaults.standard.string(forKey: "surfacePinnedOrigin") else { return nil }
+        let f = NSRect(origin: NSPointFromString(s), size: Self.panelSize)
+        guard NSScreen.screens.contains(where: { $0.visibleFrame.intersects(f.insetBy(dx: 60, dy: 60)) }) else { return nil }
+        SurfaceLayout.shared.bottomAnchored = UserDefaults.standard.string(forKey: "surfacePinnedEdge") == SurfaceLayout.Edge.bottom.rawValue
+        return f
+    }
+
+    /// The composer's pin button: pinning snaps it to the nearest edge right
+    /// where it is; unpinning sends it back under the menu-bar icon.
+    private func pinChanged(_ pinned: Bool) {
+        guard let panel = glassPanel, panel.isVisible else { return }
+        if pinned {
+            snapToNearestEdge(releasePoint: NSPoint(x: panel.frame.midX, y: panel.frame.maxY - Self.gutterY - 40))
+        } else {
+            SurfaceLayout.shared.bottomAnchored = false
+            UserDefaults.standard.removeObject(forKey: "surfacePinnedOrigin")
+            UserDefaults.standard.removeObject(forKey: "surfacePinnedEdge")
+            moveProgrammatically(panel, to: anchoredPanelFrame(), animate: true)
+        }
     }
 
     // MARK: - Content signals
@@ -371,6 +491,21 @@ extension Notification.Name {
     static let rewriteCloseWindow       = Notification.Name("RewriteCloseWindow")
     static let rewriteShowSettings      = Notification.Name("RewriteShowSettings")
     static let rewriteForceExitVoice    = Notification.Name("RewriteForceExitVoice")
+}
+
+/// Quick-surface state shared by the host and the SwiftUI content: whether it's
+/// pinned (stays up, snaps to an edge) and whether it's anchored to the bottom
+/// edge (so the stack hugs the bottom and grows upward).
+final class SurfaceLayout: ObservableObject {
+    static let shared = SurfaceLayout()
+    enum Edge: String { case left, right, top, bottom }
+
+    @Published var isPinned: Bool {
+        didSet { UserDefaults.standard.set(isPinned, forKey: "surfacePinned") }
+    }
+    @Published var bottomAnchored = false
+
+    private init() { isPinned = UserDefaults.standard.bool(forKey: "surfacePinned") }
 }
 
 /// Borderless panel that can still become key for the composer + dictation, used

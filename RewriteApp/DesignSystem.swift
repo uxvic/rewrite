@@ -125,7 +125,7 @@ struct IconButton: View {
     var size: CGFloat = 34
     /// Accent-filled (e.g. send / confirm).
     var prominent: Bool = false
-    /// Soft accent tint (e.g. an active panel).
+    /// Toggled on (e.g. Pin): accent-filled like `prominent`.
     var active: Bool = false
     var disabled: Bool = false
     var help: String = ""
@@ -133,28 +133,15 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
+            // Flat: one symbol weight and size for every icon, a flat translucent
+            // circle behind it — no material, no shadow, no rim. Accent-filled
+            // when prominent or toggled on (e.g. Pin).
             Image(systemName: systemName)
-                .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(prominent ? Theme.accentInk : (active ? Theme.accent : Theme.textPrimary))
+                .font(.system(size: size * 0.42, weight: .regular))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle((prominent || active) ? Theme.accentInk : Theme.textSecondary)
                 .frame(width: size, height: size)
-                .background {
-                    // Floating Big Sur glass: frosted material (or accent when
-                    // prominent), a soft drop shadow so it lifts off the chat.
-                    ZStack {
-                        if prominent {
-                            Circle().fill(Theme.accent)
-                        } else {
-                            Circle().fill(.regularMaterial)
-                            if active { Circle().fill(Theme.accent.opacity(0.20)) }
-                        }
-                    }
-                    .shadow(color: Color.black.opacity(0.18), radius: 4, y: 1)
-                }
-                .overlay {
-                    if !prominent {
-                        Circle().stroke(Theme.fillTranslucent.opacity(0.10), lineWidth: 1)
-                    }
-                }
+                .background(Circle().fill((prominent || active) ? Theme.accent : Theme.fillTranslucent.opacity(0.07)))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

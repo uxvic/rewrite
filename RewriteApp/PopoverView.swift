@@ -38,6 +38,7 @@ struct PendingRun: Equatable { let systemPrompt: String; let label: String; let 
 
 struct PopoverView: View {
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var layout = SurfaceLayout.shared
     @ObservedObject private var clipboard = ClipboardStore.shared
     @StateObject private var speech = SpeechManager()
 
@@ -159,10 +160,13 @@ struct PopoverView: View {
         // (no basin above it). The 22pt gutters give element shadows + the blob
         // room inside the invisible window instead of clipping at its edges.
         .padding(.horizontal, 22)
-        .padding(.top, 14)   // room for each element's shadow above the first one
+        // Room for the end element's shadow. Pinned to the bottom edge, the stack
+        // hugs the bottom and grows upward; otherwise it hangs from the top.
+        .padding(layout.bottomAnchored ? .bottom : .top, 14)
         // No backing shape: every piece is its own glass with its own shadow, and
         // the desktop shows between them (design/reference/BREAKDOWN.md).
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: layout.bottomAnchored ? .bottom : .top)
     }
 
     /// The existing conversational surface remains unchanged within the new
@@ -660,13 +664,12 @@ struct PopoverView: View {
             || settings.mode.overflowActions.contains(where: { $0.id == selectedAction?.id })
             || settings.customPresets.contains(where: { $0.id == selectedAction?.id })
 
-        return Image(systemName: "ellipsis.circle")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(active ? Theme.accent : Theme.textPrimary)
+        // Same flat treatment as IconButton so the tool row reads as one set.
+        return Image(systemName: "ellipsis")
+            .font(.system(size: 32 * 0.42, weight: .regular))
+            .foregroundStyle(active ? Theme.accentInk : Theme.textSecondary)
             .frame(width: 32, height: 32)
-            .background(Circle().fill(active ? Theme.accent.opacity(0.20) : Theme.fillTranslucent.opacity(0.08)))
-            .overlay(Circle().stroke(Theme.fillTranslucent.opacity(active ? 0.16 : 0.10), lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.18), radius: 4, y: 1)
+            .background(Circle().fill(active ? Theme.accent : Theme.fillTranslucent.opacity(0.07)))
             .contentShape(Circle())
     }
 
@@ -689,7 +692,11 @@ struct PopoverView: View {
                 IconButton(systemName: "gearshape", size: 32, help: "Settings") { panel = .settings }
                 actionsMenu
                 Spacer(minLength: 4)
-                IconButton(systemName: "mic.fill", size: 32, help: "Dictate") { enterVoiceMode() }
+                IconButton(systemName: "pin", size: 32, active: layout.isPinned,
+                           help: layout.isPinned ? "Unpin" : "Pin — keep it up and snap to a screen edge") {
+                    layout.isPinned.toggle()
+                }
+                IconButton(systemName: "mic", size: 32, help: "Dictate") { enterVoiceMode() }
                 sendControl
             }
         }
