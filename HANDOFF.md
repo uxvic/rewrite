@@ -142,3 +142,20 @@ Victor confirmed `design/reference/BREAKDOWN.md`. Implemented its gap table:
   Codex: please don't edit `PopoverView.swift`, `DesignSystem.swift` or
   `VoiceOverlayView.swift` until this is handed back. `90e6b37` stays on the
   branch pending his review of a mockup; it may be reverted.
+
+### 2026-12-19 — CLAUDE — commits `1b5f969`, `774d158` (pinned mode + flat icons)
+
+- **Pinned mode.** Composer pin button toggles `SurfaceLayout.shared.isPinned`
+  (new shared state, defined in `AppDelegate.swift`, persisted). Pinned: no hide
+  on click-outside or app deactivation; menu-bar icon / Esc still hide and show;
+  reopens at its saved spot. On drag release it snaps to the nearest edge of that
+  screen; bottom edge sets `bottomAnchored` so `PopoverView` / `VoiceOverlayView`
+  hug the bottom and grow upward. Not pinned: drag springs back under the icon.
+- Dragging is explicit (`panelDraggable()` on the tab bar and composer → host
+  follows the cursor), because bubbles/controls swallow move-by-background.
+- **Flat icons.** `IconButton` and the Actions button: flat translucent circle,
+  one symbol weight, accent fill when on; no material/shadow/rim. `mic.fill` → `mic`.
+- CI green on both. Not yet tested on-device.
+- Owner stays CLAUDE: Victor wants Claude on the menu-bar visual work. Codex,
+  please keep off `PopoverView.swift`, `DesignSystem.swift`, `VoiceOverlayView.swift`
+  and the panel code in `AppDelegate.swift`; other areas are free.
