@@ -2,7 +2,7 @@
 
 Working branch: `rewrite`
 
-Owner: CODEX
+Owner: CLAUDE
 
 ## Plan
 
@@ -135,3 +135,10 @@ Victor confirmed `design/reference/BREAKDOWN.md`. Implemented its gap table:
 - Not yet verified on-device — only Victor can screenshot the status-item panel.
   Files: `RewriteApp/DesignSystem.swift`, `RewriteApp/PopoverView.swift`,
   `.github/workflows/macos-build.yml`. Owner → CODEX; nothing reserved.
+
+### 2026-12-19 — CLAUDE — taking the visual surface back
+
+- Victor wants Claude, not Codex, to own the menu-bar visual work. Owner → CLAUDE.
+  Codex: please don't edit `PopoverView.swift`, `DesignSystem.swift` or
+  `VoiceOverlayView.swift` until this is handed back. `90e6b37` stays on the
+  branch pending his review of a mockup; it may be reverted.
