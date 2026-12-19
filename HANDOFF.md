@@ -159,3 +159,15 @@ Victor confirmed `design/reference/BREAKDOWN.md`. Implemented its gap table:
 - Owner stays CLAUDE: Victor wants Claude on the menu-bar visual work. Codex,
   please keep off `PopoverView.swift`, `DesignSystem.swift`, `VoiceOverlayView.swift`
   and the panel code in `AppDelegate.swift`; other areas are free.
+
+### 2026-12-19 — CLAUDE — commit `4149096` (bubbles + voice card to the reference)
+
+- Voice card rebuilt to `design/reference/hoy/01` and `03`. Fixed the clipped
+  transcript: the scroll view was sized to the text alone but also held a spacer
+  plus an implicit 8pt gap, so the top line was cut. Now a sized text block that
+  fades its oldest words at the top past 132pt. Rolling live waveform, Recording
+  dot + timer, trash/Esc, Stop. Spring-in, Reduce Motion respected.
+- Bubbles: one glass for both sides, 16pt, 20×12 padding, 10pt gaps; label +
+  actions only under the newest reply, hover pill on older ones; spring-in.
+- Thread scroll view gets internal room for bubble shadows (they were sliced).
+- CI green. Owner stays CLAUDE (visual surface).
