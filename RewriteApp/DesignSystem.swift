@@ -54,7 +54,7 @@ enum Metric {
     static let radius: CGFloat = 18
     static let buttonRadius: CGFloat = 12
     static let cardRadius: CGFloat = 16
-    static let bubbleRadius: CGFloat = 24
+    static let bubbleRadius: CGFloat = 26   // clamps to a true capsule on one-line bubbles
     static let field: CGFloat = 14
     static let window: CGFloat = 12
 }
@@ -220,17 +220,19 @@ extension View {
     /// back to the closest hand-built approximation: ultra-thin material, a top
     /// light-catch, and a soft lift shadow. Every floating element wears this.
     @ViewBuilder
-    func liquidGlass<S: Shape>(_ shape: S, shadow: Double = 0.30) -> some View {
+    func liquidGlass<S: Shape>(_ shape: S, shadow: Double = 0.42) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self
-                // Near-solid black under the real glass — genuine Liquid Glass
-                // refracts the pixels behind the window, so without this the panel
-                // takes the desktop's colour. This keeps it piano-black.
-                .background(shape.fill(Color.black.opacity(0.82)))
+                // Dark ADAPTIVE glass (see design/reference/BREAKDOWN.md): a partial
+                // black backing darkens whatever is behind the window enough for
+                // white text, while the real glass still lets its lightness and hue
+                // through — grey over a light desktop, near-black over a dark app,
+                // warm over a warm photo. A near-solid fill can't do that.
+                .background(shape.fill(Color.black.opacity(0.45)))
                 .glassEffect(.regular, in: shape)
                 .overlay(glossSheen(shape))
-                .shadow(color: Color.black.opacity(shadow), radius: 14, y: 6)
+                .shadow(color: Color.black.opacity(shadow), radius: 20, y: 8)
         } else {
             approximateGlass(shape, shadow: shadow)
         }
@@ -239,18 +241,15 @@ extension View {
         #endif
     }
 
-    /// The pre-Tahoe stand-in for liquid glass: a near-SOLID black body.
-    ///
-    /// Materials are deliberately not used for the fill. In a fully transparent
-    /// window `.ultraThinMaterial` has nothing behind it to sample, so it renders
-    /// as a flat light-grey haze that fights any black laid over it — which is
-    /// exactly what kept this surface looking charcoal instead of black. A direct
-    /// near-opaque black fill gives the piano-black body; the gloss sheen, rim
-    /// light and drop shadow supply the "glass".
+    /// The pre-Tahoe stand-in for liquid glass: a blurred material with a strong
+    /// dark smoke over it, so the backdrop still shows through (adaptive) but
+    /// always dark enough for white text. Smoke at 0.55 keeps it from reading as
+    /// a pale haze; the gloss sheen, rim light and drop shadow supply the "glass".
     private func approximateGlass<S: Shape>(_ shape: S, shadow: Double) -> some View {
         background(
-            shape.fill(Color.black.opacity(0.9))
-                .shadow(color: Color.black.opacity(shadow), radius: 14, y: 6)
+            shape.fill(.ultraThinMaterial)
+                .overlay(shape.fill(Color.black.opacity(0.55)))
+                .shadow(color: Color.black.opacity(shadow), radius: 20, y: 8)
         )
         .overlay(glossSheen(shape))
         .overlay(

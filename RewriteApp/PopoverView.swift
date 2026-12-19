@@ -159,8 +159,9 @@ struct PopoverView: View {
         // (no basin above it). The 22pt gutters give element shadows + the blob
         // room inside the invisible window instead of clipping at its edges.
         .padding(.horizontal, 22)
-        .padding(.top, 10)
-        .background(contrastBlob)   // separates the glass from any desktop, light or dark
+        .padding(.top, 14)   // room for each element's shadow above the first one
+        // No backing shape: every piece is its own glass with its own shadow, and
+        // the desktop shows between them (design/reference/BREAKDOWN.md).
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -183,20 +184,6 @@ struct PopoverView: View {
             onUse: useClipboardItemInRewrite
         )
         .frame(maxHeight: 520)
-    }
-
-    /// A soft blob behind the whole stack so the glass never blends into the
-    /// desktop: a dark halo reads it apart on a LIGHT background, a faint light
-    /// halo on a DARK one. (Sampling the actual wallpaper would need screen-
-    /// recording permission; this dual halo needs none and works either way.)
-    private var contrastBlob: some View {
-        RoundedRectangle(cornerRadius: 40, style: .continuous)
-            .fill(Color.black.opacity(0.30))
-            .blur(radius: 22)          // a soft cloud, not a crisp box — no "cropped" frame
-            .padding(-10)
-            .shadow(color: Color.black.opacity(0.6), radius: 34, y: 10)    // pops on light
-            .shadow(color: Color.white.opacity(0.12), radius: 16)          // pops on dark
-            .allowsHitTesting(false)
     }
 
     /// Settings / Chats are dense surfaces that need a readable ground, so they
@@ -326,9 +313,10 @@ struct PopoverView: View {
     private var emptyState: some View {
         HStack {
             Text("Paste, type, or dictate text to rework. You can also ask Rewrite to draft something new.")
-                .font(.system(size: 13.5)).foregroundStyle(Theme.textPrimary)
+                .font(.system(size: 15)).foregroundStyle(Theme.textPrimary)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14).padding(.vertical, 11)
+                .padding(.horizontal, 18).padding(.vertical, 11)
                 .liquidGlass(RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous))
             Spacer(minLength: 36)
         }
@@ -350,9 +338,11 @@ struct PopoverView: View {
                 Text("From clipboard").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
             }
             Text(turn.text)
-                .font(.system(size: 13.5)).foregroundStyle(Theme.textPrimary)
+                .font(.system(size: 15)).foregroundStyle(Theme.textPrimary)
+                .lineSpacing(2)
                 .textSelection(.enabled)
-                .padding(.horizontal, 14).padding(.vertical, 10)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 18).padding(.vertical, 11)
                 // A step lighter than the reply glass, like the reference's grey pill.
                 .background(RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous)
                     .fill(Theme.fillTranslucent.opacity(0.10)))
@@ -375,11 +365,14 @@ struct PopoverView: View {
                     .padding(.horizontal, 14).padding(.vertical, 12)
                     .liquidGlass(RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous))
             } else {
+                // Hugs its text (up to the column width) instead of stretching
+                // into a full-width card — like the reference's bubbles.
                 bodyText(turn)
-                    .font(.system(size: 13.5))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.system(size: 15))
+                    .lineSpacing(2)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14).padding(.vertical, 11)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 18).padding(.vertical, 11)
                     .liquidGlass(RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous))
                     .overlay {
                         if turn.isStreaming {
@@ -702,6 +695,15 @@ struct PopoverView: View {
         }
         .padding(14)
         .liquidGlass(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        // Thick-glass shading along the leading edge, as in the reference.
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(LinearGradient(stops: [
+                    .init(color: Color.black.opacity(0.32), location: 0),
+                    .init(color: .clear, location: 0.09),
+                ], startPoint: .leading, endPoint: .trailing))
+                .allowsHitTesting(false)
+        )
     }
 
     /// The labeled primary action — Send ⏎, or Stop while streaming.
@@ -725,14 +727,17 @@ struct PopoverView: View {
                         Text("Send").font(.system(size: 13, weight: .semibold))
                         Text("⏎").font(.system(size: 12, weight: .medium)).opacity(0.7)
                     }
-                    .foregroundStyle(Theme.accentInk)
+                    // A dim ghost pill while there's nothing to send; it fills with
+                    // the accent once there is (the reference's "Drop ⏎").
+                    .foregroundStyle(draftIsEmpty ? Theme.textSecondary : Theme.accentInk)
                     .padding(.horizontal, 14).frame(height: 32)
-                    .background(Capsule().fill(Theme.accent)
-                        .shadow(color: Theme.accent.opacity(0.5), radius: 8, y: 2))
+                    .background(
+                        Capsule().fill(draftIsEmpty ? Theme.fillTranslucent.opacity(0.10) : Theme.accent)
+                            .shadow(color: Theme.accent.opacity(draftIsEmpty ? 0 : 0.5), radius: 8, y: 2))
+                    .animation(.easeOut(duration: 0.15), value: draftIsEmpty)
                 }
                 .buttonStyle(.plain)
                 .disabled(draftIsEmpty)
-                .opacity(draftIsEmpty ? 0.45 : 1)
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
