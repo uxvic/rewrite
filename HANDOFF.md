@@ -2,7 +2,7 @@
 
 Working branch: `rewrite`
 
-Owner: CLAUDE
+Owner: CODEX
 
 ## Plan
 
@@ -113,3 +113,25 @@ Owner: CLAUDE
   to be dark *adaptive*. This revises the earlier "direct-black" instruction.
 - No application code changed. Owner stays CLAUDE while Victor confirms the
   breakdown; the visual pass will follow once he does.
+
+### 2026-12-19 — CLAUDE — commit `90e6b37` (visual pass to the Hoy reference)
+
+Victor confirmed `design/reference/BREAKDOWN.md`. Implemented its gap table:
+- Removed the stack-wide `contrastBlob`. Every piece now casts its own soft shadow
+  (`liquidGlass` radius 20, y 8, opacity 0.42) — sized so nothing clips inside the
+  preserved 424×700 panel with its 22pt gutters; top padding 10 → 14 for the first
+  element's shadow.
+- **Glass is now dark adaptive, not direct-black.** This supersedes the earlier
+  "preserve direct-black `liquidGlass`" note: backing 0.82 → 0.45 under
+  `glassEffect`; pre-26 fallback is `.ultraThinMaterial` + 0.55 black smoke. The
+  reference bubbles read grey over a light desktop and warm over a warm photo,
+  which a near-solid fill can't do. Please don't revert to direct-black.
+- Bubbles hug their text (dropped `maxWidth: .infinity` on assistant replies);
+  15pt text, 18×11 padding; `Metric.bubbleRadius` 26 so one-line bubbles clamp to
+  capsules.
+- Send is a dim ghost pill while empty and accent-filled with text; composer has a
+  thick-glass shade on its leading edge.
+- CI (`macos-build.yml`) now also runs on `rewrite`. Green on `90e6b37`.
+- Not yet verified on-device — only Victor can screenshot the status-item panel.
+  Files: `RewriteApp/DesignSystem.swift`, `RewriteApp/PopoverView.swift`,
+  `.github/workflows/macos-build.yml`. Owner → CODEX; nothing reserved.
