@@ -240,6 +240,7 @@ struct PopoverView: View {
         .padding(3)
         .liquidGlass(Capsule())
         .frame(width: 224)
+        .panelDraggable()   // a drag (not a tap) moves the whole surface
     }
 
     // MARK: - What's new
@@ -711,6 +712,7 @@ struct PopoverView: View {
                 ], startPoint: .leading, endPoint: .trailing))
                 .allowsHitTesting(false)
         )
+        .panelDraggable()
     }
 
     /// The labeled primary action — Send ⏎, or Stop while streaming.
@@ -1179,6 +1181,18 @@ struct PopoverView: View {
     private func setClipboard(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
+    }
+}
+
+/// Lets a drag on a piece of the floating surface move the whole panel. Taps
+/// still reach buttons (the drag needs 6pt of travel), and the host snaps or
+/// springs the panel back once the mouse is released.
+extension View {
+    func panelDraggable() -> some View {
+        simultaneousGesture(
+            DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                .onChanged { _ in NotificationCenter.default.post(name: .rewritePanelDragChanged, object: nil) }
+        )
     }
 }
 

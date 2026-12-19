@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var pinCancellable: AnyCancellable?
     private var settleTimer: Timer?
     private var isProgrammaticMove = false
+    /// Cursor offset inside the panel at the start of an explicit drag.
+    private var dragGrab: NSPoint?
     private var welcomeWindow: NSWindow?
     /// The standalone ChatGPT-style window (opened on demand). Kept alive across
     /// close so its conversation state persists; only nilled on quit.
@@ -54,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         nc.addObserver(self, selector: #selector(voiceStarted), name: .rewriteVoiceActivated, object: nil)
         nc.addObserver(self, selector: #selector(voiceEnded), name: .rewriteVoiceEnded, object: nil)
         nc.addObserver(self, selector: #selector(closeWindow), name: .rewriteCloseWindow, object: nil)
+        nc.addObserver(self, selector: #selector(panelDragChanged), name: .rewritePanelDragChanged, object: nil)
 
         _ = AppUpdater.shared   // starts Sparkle + scheduled checks
 
@@ -342,7 +345,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Pinned: snap to the edge nearest where you let go. Not pinned: spring back
     /// under the menu-bar icon (the pop-out always lives there).
+    /// Explicit drag from the content (tab bar / composer). Most visible pieces
+    /// handle the mouse themselves, so "move by background" alone can't be relied
+    /// on. Follows the cursor; windowDidMove then settles it on mouse-up.
+    @objc private func panelDragChanged() {
+        guard let panel = glassPanel, panel.isVisible else { return }
+        let m = NSEvent.mouseLocation
+        if dragGrab == nil { dragGrab = NSPoint(x: m.x - panel.frame.minX, y: m.y - panel.frame.minY) }
+        guard let g = dragGrab else { return }
+        panel.setFrameOrigin(NSPoint(x: m.x - g.x, y: m.y - g.y))
+    }
+
     private func settleAfterDrag() {
+        dragGrab = nil
         guard let panel = glassPanel, panel.isVisible else { return }
         if SurfaceLayout.shared.isPinned {
             snapToNearestEdge(releasePoint: NSEvent.mouseLocation)
@@ -488,6 +503,7 @@ extension Notification.Name {
     static let rewriteVoiceActivated   = Notification.Name("RewriteVoiceActivated")
     static let rewriteVoiceEnded       = Notification.Name("RewriteVoiceEnded")
     static let rewritePanelWillShow    = Notification.Name("RewritePanelWillShow")
+    static let rewritePanelDragChanged = Notification.Name("RewritePanelDragChanged")
     static let rewriteCloseWindow       = Notification.Name("RewriteCloseWindow")
     static let rewriteShowSettings      = Notification.Name("RewriteShowSettings")
     static let rewriteForceExitVoice    = Notification.Name("RewriteForceExitVoice")
