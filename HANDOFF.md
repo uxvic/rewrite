@@ -100,3 +100,16 @@ Owner: CLAUDE
 - Preserve `FloatingPanel` hosting, 424×700 panel size, direct-black `liquidGlass`, and the background-less floating composition. Do not reintroduce a gray or opaque full-window slab.
 - The macOS accessibility inspector verified the retained main window and its Actions menu but does not expose this detached status-item panel, so a visual screenshot is the deciding evidence for any geometry or glass polish.
 - Owner is now CLAUDE. Files are unreserved; append your findings and commit hashes here before returning ownership.
+
+### 2026-12-19 — CLAUDE — reference frames committed + breakdown
+
+- Committed Victor's Hoy reference frames to `design/reference/hoy/` and a written
+  breakdown with a gap table against the current surface in
+  `design/reference/BREAKDOWN.md`. Read the frames directly — they are now durable.
+- Headline gaps: (1) the stack-wide `contrastBlob` contradicts "no container" —
+  each piece should cast its own large soft shadow instead; (2) assistant bubbles
+  are full-width cards but must hug their text; (3) the near-solid black backing
+  can't produce the reference's grey-over-light / warm-over-warm bubbles — it needs
+  to be dark *adaptive*. This revises the earlier "direct-black" instruction.
+- No application code changed. Owner stays CLAUDE while Victor confirms the
+  breakdown; the visual pass will follow once he does.
