@@ -58,6 +58,8 @@ struct PopoverView: View {
     @State private var isLoading = false
     @State private var currentTask: Task<Void, Never>?
     @State private var copiedTurnID: UUID?
+    @State private var hoveredTurnID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Reflects the composer's actual first-responder state (reported by the
     // native input view); drives only the focus-highlight border now.
     @State private var composerFocused: Bool = false
@@ -270,6 +272,8 @@ struct PopoverView: View {
 
     /// Height cap for the thread; beyond it the thread scrolls and fades at the top.
     private static let threadCap: CGFloat = 430
+    private static let shadowRoomX: CGFloat = 20
+    private static let shadowRoomY: CGFloat = 16
     @State private var threadHeight: CGFloat = 0
 
     /// The thread hangs from the top (right under the menu-bar icon) and grows
@@ -278,7 +282,7 @@ struct PopoverView: View {
     private var threadView: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     if thread.isEmpty {
                         emptyState
                     } else {
@@ -286,15 +290,20 @@ struct PopoverView: View {
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(.horizontal, 2)
+                // Room INSIDE the scroll view for each bubble's shadow (a scroll
+                // view clips to its edges); cancelled outside so layout is unchanged.
+                .padding(.horizontal, Self.shadowRoomX).padding(.vertical, Self.shadowRoomY)
+                .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86),
+                           value: thread.count)
                 .background(GeometryReader { g in
                     Color.clear.preference(key: ThreadHeightKey.self, value: g.size.height)
                 })
             }
             .onPreferenceChange(ThreadHeightKey.self) { threadHeight = $0 }
-            .frame(height: min(threadHeight, Self.threadCap))
+            .frame(height: min(threadHeight, Self.threadCap + 2 * Self.shadowRoomY))
+            .padding(.horizontal, -Self.shadowRoomX).padding(.vertical, -Self.shadowRoomY)
             .mask {
-                if threadHeight > Self.threadCap {
+                if threadHeight > Self.threadCap + 2 * Self.shadowRoomY {
                     // Fade only the TOP while scrolling; extend the opaque region
                     // past the sides/bottom so bubble shadows aren't clipped there.
                     LinearGradient(stops: [
@@ -318,10 +327,10 @@ struct PopoverView: View {
     private var emptyState: some View {
         HStack {
             Text("Paste, type, or dictate text to rework. You can also ask Rewrite to draft something new.")
-                .font(.system(size: 15)).foregroundStyle(Theme.textPrimary)
+                .font(Self.bubbleFont).foregroundStyle(Theme.textPrimary)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 18).padding(.vertical, 11)
+                .padding(.horizontal, 20).padding(.vertical, 12)
                 .liquidGlass(RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous))
             Spacer(minLength: 36)
         }
@@ -337,61 +346,108 @@ struct PopoverView: View {
         }
     }
 
+    /// Bubble geometry shared by both sides, sized to the reference: same glass,
+    /// same radius (clamps to a capsule on one line), same padding and type.
+    private static let bubbleFont = Font.system(size: 16)
+    private static let bubbleShape = RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous)
+
     private func userBubble(_ turn: ChatTurn) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
             if turn.fromClipboard {
-                Text("From clipboard").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                Label("From clipboard", systemImage: "doc.on.clipboard")
+                    .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                    .padding(.trailing, 8)
             }
+            // Same glass as the reply: in the reference, mine and theirs differ
+            // only by side, and the backdrop decides how light or dark each reads.
             Text(turn.text)
-                .font(.system(size: 15)).foregroundStyle(Theme.textPrimary)
+                .font(Self.bubbleFont).foregroundStyle(Theme.textPrimary)
                 .lineSpacing(2)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 18).padding(.vertical, 11)
-                // A step lighter than the reply glass, like the reference's grey pill.
-                .background(RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous)
-                    .fill(Theme.fillTranslucent.opacity(0.10)))
-                .liquidGlass(RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous))
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .liquidGlass(Self.bubbleShape)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 36)
+        .padding(.leading, 40)
+        .transition(bubbleTransition(fromTrailing: true))
+    }
+
+    /// The newest reply keeps its label + actions visible; older replies show
+    /// them on hover, floating beside the bubble so the thread never reflows.
+    private var latestAssistantID: UUID? {
+        thread.last(where: { $0.role == .assistant })?.id
     }
 
     private func assistantTurn(_ turn: ChatTurn) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Circle().fill(turn.isError ? Theme.ledFail : Theme.accent).frame(width: 6, height: 6)
-                Text(turn.actionLabel).font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(turn.isError ? Theme.ledFail : Theme.accent)
-                    .lineLimit(1)
+        let isLatest = turn.id == latestAssistantID
+        let hovered = hoveredTurnID == turn.id
+        return VStack(alignment: .leading, spacing: 7) {
+            Group {
+                if turn.isStreaming && turn.text.isEmpty {
+                    TypingDots()
+                        .padding(.horizontal, 18).padding(.vertical, 14)
+                } else {
+                    // Hugs its text (up to the column width), like the reference.
+                    bodyText(turn)
+                        .font(Self.bubbleFont)
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                }
             }
-            if turn.isStreaming && turn.text.isEmpty {
-                TypingDots()
-                    .padding(.horizontal, 14).padding(.vertical, 12)
-                    .liquidGlass(RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous))
-            } else {
-                // Hugs its text (up to the column width) instead of stretching
-                // into a full-width card — like the reference's bubbles.
-                bodyText(turn)
-                    .font(.system(size: 15))
-                    .lineSpacing(2)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 18).padding(.vertical, 11)
-                    .liquidGlass(RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous))
-                    .overlay {
-                        if turn.isStreaming {
-                            RoundedRectangle(cornerRadius: Metric.bubbleRadius, style: .continuous)
-                                .stroke(Theme.accent.opacity(0.5), lineWidth: 1)
+            .liquidGlass(Self.bubbleShape)
+            .overlay(alignment: .bottomTrailing) {
+                if !isLatest && hovered && !turn.isStreaming && !turn.isError {
+                    assistantActions(turn)
+                        .padding(5)
+                        .liquidGlass(Capsule(), shadow: 0.3)
+                        .offset(y: 22)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+                }
+            }
+            .zIndex(hovered ? 1 : 0)
+
+            if isLatest && !turn.isStreaming {
+                HStack(spacing: 6) {
+                    if !turn.actionLabel.isEmpty {
+                        HStack(spacing: 5) {
+                            Circle().fill(turn.isError ? Theme.ledFail : Theme.accent).frame(width: 5, height: 5)
+                            Text(turn.actionLabel).font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(turn.isError ? Theme.ledFail : Theme.accent)
+                                .lineLimit(1)
                         }
+                        .padding(.trailing, 2)
                     }
-            }
-            if !turn.isStreaming && !turn.isError {
-                assistantActions(turn)
+                    if !turn.isError { assistantActions(turn) }
+                }
+                .padding(.leading, 8)
+                .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 24)
+        .padding(.trailing, 40)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.15)) {
+                if inside { hoveredTurnID = turn.id } else if hoveredTurnID == turn.id { hoveredTurnID = nil }
+            }
+        }
+        .zIndex(hovered ? 1 : 0)
+        .transition(bubbleTransition(fromTrailing: false))
+    }
+
+    /// New bubbles rise in from the composer side with a soft spring.
+    private func bubbleTransition(fromTrailing: Bool) -> AnyTransition {
+        if reduceMotion { return .opacity }
+        let anchor: UnitPoint = layout.bottomAnchored
+            ? (fromTrailing ? .topTrailing : .topLeading)
+            : (fromTrailing ? .bottomTrailing : .bottomLeading)
+        return .asymmetric(
+            insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: anchor))
+                .combined(with: .offset(y: layout.bottomAnchored ? -6 : 6)),
+            removal: .opacity)
     }
 
     private func bodyText(_ turn: ChatTurn) -> Text {
